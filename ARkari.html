@@ -1,0 +1,655 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ROBOCON AR HUD Prototype</title>
+<!-- Teachable Machine (TensorFlow.js) -->
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@latest/dist/teachablemachine-image.min.js"></script>
+<style>
+  :root {
+    --hud-cyan: #00e5ff;
+    --hud-green: #00ff88;
+    --hud-warn: #ffcc00;
+    --hud-red: #ff3b30;
+    --hud-white: #ffffff;
+    --hud-opacity: 1.0;
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    user-select: none;
+  }
+
+  /* Xreal Air 2では真っ黒(#000000)が完全な透明になる */
+  html, body {
+    width: 100vw;
+    height: 100vh;
+    background-color: #000000;
+    color: var(--hud-white);
+    font-family: 'Consolas', 'Segoe UI', 'Meiryo', monospace;
+    overflow: hidden;
+  }
+
+  #hud-layer {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    opacity: var(--hud-opacity);
+  }
+
+  /* 左上：システムステータス */
+  .panel-left {
+    position: absolute;
+    top: 40px;
+    left: 48px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    text-shadow: 0 0 8px rgba(0, 229, 255, 0.6);
+  }
+
+  .status-title {
+    font-size: 1.1rem;
+    font-weight: bold;
+    color: var(--hud-cyan);
+    border-bottom: 2px solid var(--hud-cyan);
+    padding-bottom: 2px;
+    letter-spacing: 1px;
+  }
+
+  .status-grid {
+    display: grid;
+    grid-template-columns: auto auto;
+    gap: 6px 24px;
+    font-size: 0.95rem;
+    font-weight: bold;
+  }
+
+  .ok { color: var(--hud-green); }
+  .warn { color: var(--hud-warn); }
+  .err { color: var(--hud-red); }
+
+  /* 上部中央：競技タイマー */
+  .panel-top-center {
+    position: absolute;
+    top: 32px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 2.2rem;
+    font-weight: bold;
+    letter-spacing: 3px;
+    color: var(--hud-white);
+    text-shadow: 0 0 10px rgba(255, 255, 255, 0.5);
+  }
+
+  /* 中央：カメラ映像 + 照準 */
+  .cam-container {
+    position: absolute;
+    top: 52%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 420px;
+    height: 315px;
+    border: 1px solid rgba(0, 229, 255, 0.45);
+    background: #000000;
+    overflow: hidden;
+  }
+
+  #webcam {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    opacity: 0.85;
+  }
+
+  .cam-badge {
+    position: absolute;
+    top: 8px;
+    right: 10px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.9rem;
+    font-weight: bold;
+    color: var(--hud-white);
+    text-shadow: 0 0 4px #000;
+  }
+
+  .rec-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--hud-red);
+    box-shadow: 0 0 8px var(--hud-red);
+    animation: blink 1.2s infinite;
+  }
+
+  @keyframes blink {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.25; }
+  }
+
+  /* 中央照準（レティクル） */
+  .reticle {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 80px;
+    height: 80px;
+    pointer-events: none;
+  }
+
+  /* 右上：ターゲット＆LiDAR情報 */
+  .panel-right {
+    position: absolute;
+    top: 40px;
+    right: 48px;
+    width: 260px;
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .target-box {
+    border-top: 2px solid var(--hud-cyan);
+    border-bottom: 2px solid var(--hud-cyan);
+    padding: 10px 6px;
+  }
+
+  .target-label {
+    font-size: 0.9rem;
+    color: var(--hud-cyan);
+    letter-spacing: 2px;
+  }
+
+  .target-name {
+    font-size: 1.55rem;
+    font-weight: bold;
+    color: var(--hud-white);
+    margin: 4px 0;
+    text-shadow: 0 0 10px rgba(0, 229, 255, 0.8);
+    word-break: break-all;
+  }
+
+  .conf-bar-bg {
+    width: 100%;
+    height: 6px;
+    background: #1a1a1a;
+    margin-top: 6px;
+  }
+
+  .conf-bar-fill {
+    width: 0%;
+    height: 100%;
+    background: var(--hud-cyan);
+    transition: width 0.1s linear;
+  }
+
+  .conf-text {
+    font-size: 0.8rem;
+    color: #aaaaaa;
+    margin-top: 3px;
+  }
+
+  .telemetry-row {
+    display: flex;
+    justify-content: space-around;
+    font-size: 0.95rem;
+    font-weight: bold;
+  }
+
+  .telemetry-row span {
+    display: block;
+    font-size: 0.75rem;
+    color: var(--hud-cyan);
+  }
+
+  .lidar-box {
+    border-top: 1px solid rgba(255, 255, 255, 0.35);
+    padding-top: 10px;
+    font-size: 1.15rem;
+    font-weight: bold;
+    color: var(--hud-white);
+  }
+
+  .lidar-sub {
+    font-size: 0.8rem;
+    color: var(--hud-warn);
+    margin-top: 2px;
+  }
+
+  /* 右下の操作ボタン */
+  .hud-controls {
+    position: absolute;
+    bottom: 20px;
+    right: 24px;
+    display: flex;
+    gap: 8px;
+    z-index: 20;
+  }
+
+  .btn-mini {
+    background: rgba(20, 20, 20, 0.85);
+    color: var(--hud-cyan);
+    border: 1px solid var(--hud-cyan);
+    padding: 6px 12px;
+    font-size: 0.8rem;
+    cursor: pointer;
+    border-radius: 4px;
+  }
+
+  .btn-mini:hover {
+    background: rgba(0, 229, 255, 0.2);
+  }
+
+  /* 設定パネル（AR表示時は閉じる） */
+  #settings-panel {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 380px;
+    max-width: 92vw;
+    background: #11161d;
+    border: 1px solid var(--hud-cyan);
+    border-radius: 8px;
+    padding: 18px;
+    z-index: 100;
+    box-shadow: 0 0 30px rgba(0, 0, 0, 0.9);
+    display: none;
+  }
+
+  #settings-panel.open {
+    display: block;
+  }
+
+  #settings-panel h3 {
+    font-size: 1rem;
+    color: var(--hud-cyan);
+    margin-bottom: 12px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  .form-group {
+    margin-bottom: 12px;
+  }
+
+  .form-group label {
+    display: block;
+    font-size: 0.8rem;
+    color: #cccccc;
+    margin-bottom: 4px;
+  }
+
+  .form-group input[type="text"],
+  .form-group select {
+    width: 100%;
+    padding: 7px;
+    background: #000;
+    color: #fff;
+    border: 1px solid #444;
+    border-radius: 4px;
+    font-size: 0.85rem;
+  }
+
+  .form-group input[type="range"] {
+    width: 100%;
+  }
+
+  .btn-primary {
+    width: 100%;
+    padding: 8px;
+    background: var(--hud-cyan);
+    color: #000;
+    font-weight: bold;
+    border: none;
+    border-radius: 4px;
+    cursor: pointer;
+    margin-top: 4px;
+  }
+
+  .btn-primary:hover {
+    opacity: 0.85;
+  }
+
+  .note {
+    font-size: 0.72rem;
+    color: #888;
+    margin-top: 6px;
+    line-height: 1.4;
+  }
+</style>
+</head>
+<body>
+
+<div id="hud-layer">
+  <!-- 左上：ステータス -->
+  <div class="panel-left">
+    <div class="status-title">SYSTEM NORMAL</div>
+    <div class="status-grid">
+      <div class="ok">CAN OK</div>
+      <div class="ok">VESC OK</div>
+      <div class="ok">CAM READY</div>
+      <div id="ai-status" class="warn">AI: STANDBY</div>
+    </div>
+  </div>
+
+  <!-- 上中央：タイマー -->
+  <div class="panel-top-center" id="timer-display">00:00</div>
+
+  <!-- 中央：カメラ＆照準 -->
+  <div class="cam-container" id="cam-box">
+    <video id="webcam" autoplay playsinline muted></video>
+    <div class="cam-badge">
+      <div class="rec-dot"></div>
+      <span>CAM LIVE</span>
+    </div>
+    <!-- SVG 照準 -->
+    <svg class="reticle" viewBox="0 0 100 100">
+      <line x1="50" y1="10" x2="50" y2="35" stroke="#ffffff" stroke-width="2" />
+      <line x1="50" y1="65" x2="50" y2="90" stroke="#ffffff" stroke-width="2" />
+      <line x1="10" y1="50" x2="35" y2="50" stroke="#ffffff" stroke-width="2" />
+      <line x1="65" y1="50" x2="90" y2="50" stroke="#ffffff" stroke-width="2" />
+      <circle cx="50" cy="50" r="3" fill="#00e5ff" />
+    </svg>
+  </div>
+
+  <!-- 右上：認識ターゲット＆LiDAR -->
+  <div class="panel-right">
+    <div class="target-box">
+      <div class="target-label">TARGET</div>
+      <div class="target-name" id="target-name">未認識</div>
+      <div class="conf-bar-bg">
+        <div class="conf-bar-fill" id="conf-bar"></div>
+      </div>
+      <div class="conf-text" id="conf-text">CONF: --%</div>
+    </div>
+
+    <!-- 仮の電流・パラメータ表示 -->
+    <div class="telemetry-row">
+      <div><span>FLAG</span>9.0A</div>
+      <div><span>DESK</span>9.5A</div>
+    </div>
+
+    <!-- LiDAR距離表示 -->
+    <div class="lidar-box">
+      <div id="lidar-val">LIDAR: N/A</div>
+      <div class="lidar-sub" id="lidar-sub">NO_DATA</div>
+    </div>
+  </div>
+</div>
+
+<!-- 右下ミニ操作バー -->
+<div class="hud-controls" id="hud-controls">
+  <button class="btn-mini" onclick="toggleSettings()">設定 [S]</button>
+  <button class="btn-mini" onclick="toggleFullscreen()">全画面 [F]</button>
+</div>
+
+<!-- 設定パネル -->
+<div id="settings-panel">
+  <h3>
+    <span>HUD / AI 設定</span>
+    <button class="btn-mini" onclick="toggleSettings()">閉じる</button>
+  </h3>
+
+  <div class="form-group">
+    <label>カメラ選択</label>
+    <select id="camera-select"></select>
+    <button class="btn-primary" onclick="startCamera()">カメラ切替 / 起動</button>
+  </div>
+
+  <div class="form-group">
+    <label>Teachable Machine モデルURL</label>
+    <input type="text" id="tm-url" placeholder="https://teachablemachine.withgoogle.com/models/XXXXXX/">
+    <button class="btn-primary" onclick="loadTMModel()">AIモデルを読み込む</button>
+    <div class="note">※画像モデルをアップロードして発行されるURLを貼り付けてください。</div>
+  </div>
+
+  <div class="form-group">
+    <label>認識しきい値: <span id="thresh-val">75</span>%</label>
+    <input type="range" id="thresh-slider" min="30" max="99" value="75" oninput="updateDisplaySettings()">
+  </div>
+
+  <div class="form-group">
+    <label>カメラ映像サイズ: <span id="size-val">420</span>px</label>
+    <input type="range" id="size-slider" min="240" max="800" value="420" oninput="updateDisplaySettings()">
+  </div>
+
+  <div class="form-group">
+    <label>カメラ不透明度（AR透過調整）: <span id="cam-op-val">85</span>%</label>
+    <input type="range" id="cam-op-slider" min="15" max="100" value="85" oninput="updateDisplaySettings()">
+  </div>
+
+  <div class="form-group">
+    <label>仮LiDAR距離テスト: <span id="lidar-sim-val">OFF</span></label>
+    <input type="range" id="lidar-sim-slider" min="0" max="500" value="0" oninput="updateLidarSim()">
+    <div class="note">※0でNO_DATA。将来ここにWebSocketでiPhone LiDARの数値を流し込みます。</div>
+  </div>
+
+  <div class="note">
+    ショートカット: [S]設定開閉 / [F]全画面 / [Space]タイマー開始・停止 / [R]タイマーリセット / [H]右下ボタン非表示
+  </div>
+</div>
+
+<script>
+  const video = document.getElementById('webcam');
+  const cameraSelect = document.getElementById('camera-select');
+  const aiStatus = document.getElementById('ai-status');
+  const targetNameEl = document.getElementById('target-name');
+  const confBarEl = document.getElementById('conf-bar');
+  const confTextEl = document.getElementById('conf-text');
+
+  let currentStream = null;
+  let tmModel = null;
+  let isPredicting = false;
+  let confidenceThreshold = 0.75;
+
+  // --- 1. カメラ初期化 ---
+  async function getCameras() {
+    try {
+      // 権限取得のために一度仮起動
+      const tempStream = await navigator.mediaDevices.getUserMedia({ video: true });
+      tempStream.getTracks().forEach(t => t.stop());
+
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const videoDevices = devices.filter(d => d.kind === 'videoinput');
+      cameraSelect.innerHTML = '';
+      videoDevices.forEach((device, idx) => {
+        const opt = document.createElement('option');
+        opt.value = device.deviceId;
+        opt.text = device.label || `カメラ ${idx + 1}`;
+        cameraSelect.appendChild(opt);
+      });
+      await startCamera();
+    } catch (err) {
+      alert('カメラの起動に失敗しました。HTTPS環境かlocalhostで開き、カメラ権限を許可してください。\n' + err);
+    }
+  }
+
+  async function startCamera() {
+    if (currentStream) {
+      currentStream.getTracks().forEach(track => track.stop());
+    }
+    const deviceId = cameraSelect.value;
+    const constraints = {
+      video: deviceId
+        ? { deviceId: { exact: deviceId } }
+        : { facingMode: 'environment' },
+      audio: false
+    };
+    try {
+      currentStream = await navigator.mediaDevices.getUserMedia(constraints);
+      video.srcObject = currentStream;
+    } catch (err) {
+      console.error('Camera Error:', err);
+    }
+  }
+
+  // --- 2. Teachable Machine 読み込み＆推論 ---
+  async function loadTMModel() {
+    let url = document.getElementById('tm-url').value.trim();
+    if (!url) {
+      alert('Teachable MachineのモデルURLを入力してください。');
+      return;
+    }
+    if (!url.endsWith('/')) url += '/';
+
+    aiStatus.textContent = 'AI: LOADING...';
+    aiStatus.className = 'warn';
+
+    try {
+      tmModel = await tmImage.load(url + 'model.json', url + 'metadata.json');
+      aiStatus.textContent = 'AI: ACTIVE';
+      aiStatus.className = 'ok';
+      if (!isPredicting) {
+        isPredicting = true;
+        predictLoop();
+      }
+      toggleSettings(false);
+    } catch (err) {
+      aiStatus.textContent = 'AI: ERROR';
+      aiStatus.className = 'err';
+      alert('モデルの読み込みに失敗しました。URLを確認してください。\n' + err);
+    }
+  }
+
+  async function predictLoop() {
+    if (tmModel && video.readyState === 4) {
+      try {
+        const predictions = await tmModel.predict(video);
+        // 一番確率が高いクラスを取得
+        predictions.sort((a, b) => b.probability - a.probability);
+        const top = predictions[0];
+        const pct = Math.round(top.probability * 100);
+
+        confBarEl.style.width = pct + '%';
+        confTextEl.textContent = `CONF: ${pct}%`;
+
+        if (top.probability >= confidenceThreshold) {
+          targetNameEl.textContent = top.className;
+          targetNameEl.style.color = '#00ff88';
+        } else {
+          targetNameEl.textContent = '探索中...';
+          targetNameEl.style.color = '#ffffff';
+        }
+      } catch (e) {
+        console.error(e);
+      }
+    }
+    // 負荷を抑えるため約10fps(100ms間隔)で推論
+    setTimeout(() => requestAnimationFrame(predictLoop), 100);
+  }
+
+  // --- 3. 表示・設定調整 ---
+  function toggleSettings(forceState) {
+    const panel = document.getElementById('settings-panel');
+    if (typeof forceState === 'boolean') {
+      panel.classList.toggle('open', forceState);
+    } else {
+      panel.classList.toggle('open');
+    }
+  }
+
+  function toggleFullscreen() {
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen().catch(() => {});
+    } else {
+      document.exitFullscreen().catch(() => {});
+    }
+  }
+
+  function updateDisplaySettings() {
+    const thresh = document.getElementById('thresh-slider').value;
+    document.getElementById('thresh-val').textContent = thresh;
+    confidenceThreshold = thresh / 100;
+
+    const size = document.getElementById('size-slider').value;
+    document.getElementById('size-val').textContent = size;
+    const camBox = document.getElementById('cam-box');
+    camBox.style.width = size + 'px';
+    camBox.style.height = Math.round(size * 0.75) + 'px';
+
+    const camOp = document.getElementById('cam-op-slider').value;
+    document.getElementById('cam-op-val').textContent = camOp;
+    video.style.opacity = camOp / 100;
+  }
+
+  // 仮のLiDAR表示テスト（将来WebSocketからこの関数を呼べばそのまま動く）
+  function setLidarDistance(meters) {
+    const valEl = document.getElementById('lidar-val');
+    const subEl = document.getElementById('lidar-sub');
+    if (meters === null || meters <= 0) {
+      valEl.textContent = 'LIDAR: N/A';
+      subEl.textContent = 'NO_DATA';
+      subEl.style.color = '#ffcc00';
+    } else {
+      valEl.textContent = `LIDAR: ${meters.toFixed(2)} m`;
+      subEl.textContent = meters <= 5.0 ? 'IN RANGE' : 'OUT OF RANGE';
+      subEl.style.color = meters <= 5.0 ? '#00ff88' : '#ff3b30';
+    }
+  }
+
+  function updateLidarSim() {
+    const cm = parseInt(document.getElementById('lidar-sim-slider').value, 10);
+    if (cm === 0) {
+      document.getElementById('lidar-sim-val').textContent = 'OFF';
+      setLidarDistance(null);
+    } else {
+      const m = cm / 100;
+      document.getElementById('lidar-sim-val').textContent = m.toFixed(2) + 'm';
+      setLidarDistance(m);
+    }
+  }
+
+  // --- 4. タイマー＆キーボードショートカット ---
+  let timerSeconds = 0;
+  let timerInterval = null;
+  const timerDisplay = document.getElementById('timer-display');
+
+  function updateTimerText() {
+    const m = String(Math.floor(timerSeconds / 60)).padStart(2, '0');
+    const s = String(timerSeconds % 60).padStart(2, '0');
+    timerDisplay.textContent = `${m}:${s}`;
+  }
+
+  window.addEventListener('keydown', (e) => {
+    if (document.activeElement.tagName === 'INPUT') return;
+    if (e.key.toLowerCase() === 's') toggleSettings();
+    if (e.key.toLowerCase() === 'f') toggleFullscreen();
+    if (e.key.toLowerCase() === 'h') {
+      const ctrl = document.getElementById('hud-controls');
+      ctrl.style.display = ctrl.style.display === 'none' ? 'flex' : 'none';
+    }
+    if (e.code === 'Space') {
+      e.preventDefault();
+      if (timerInterval) {
+        clearInterval(timerInterval);
+        timerInterval = null;
+      } else {
+        timerInterval = setInterval(() => {
+          timerSeconds++;
+          updateTimerText();
+        }, 1000);
+      }
+    }
+    if (e.key.toLowerCase() === 'r') {
+      clearInterval(timerInterval);
+      timerInterval = null;
+      timerSeconds = 0;
+      updateTimerText();
+    }
+  });
+
+  // 起動時にカメラ一覧を取得
+  window.addEventListener('load', getCameras);
+</script>
+</body>
+</html>
