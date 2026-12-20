@@ -3,8 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>ROBOCON AR HUD Prototype</title>
-<!-- Teachable Machine (TensorFlow.js) -->
+<title>ROBOCON AR HUD (iMuninn LiDAR)</title>
 <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest/dist/tf.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@latest/dist/teachablemachine-image.min.js"></script>
 <style>
@@ -14,17 +13,10 @@
     --hud-warn: #ffcc00;
     --hud-red: #ff3b30;
     --hud-white: #ffffff;
-    --hud-opacity: 1.0;
   }
 
-  * {
-    box-sizing: border-box;
-    margin: 0;
-    padding: 0;
-    user-select: none;
-  }
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
 
-  /* Xreal Air 2では真っ黒(#000000)が完全な透明になる */
   html, body {
     width: 100vw;
     height: 100vh;
@@ -34,14 +26,8 @@
     overflow: hidden;
   }
 
-  #hud-layer {
-    position: relative;
-    width: 100%;
-    height: 100%;
-    opacity: var(--hud-opacity);
-  }
+  #hud-layer { position: relative; width: 100%; height: 100%; }
 
-  /* 左上：システムステータス */
   .panel-left {
     position: absolute;
     top: 40px;
@@ -73,7 +59,6 @@
   .warn { color: var(--hud-warn); }
   .err { color: var(--hud-red); }
 
-  /* 上部中央：競技タイマー */
   .panel-top-center {
     position: absolute;
     top: 32px;
@@ -82,11 +67,9 @@
     font-size: 2.2rem;
     font-weight: bold;
     letter-spacing: 3px;
-    color: var(--hud-white);
     text-shadow: 0 0 10px rgba(255, 255, 255, 0.5);
   }
 
-  /* 中央：カメラ映像 + 照準 */
   .cam-container {
     position: absolute;
     top: 52%;
@@ -99,12 +82,14 @@
     overflow: hidden;
   }
 
-  #webcam {
+  #webcam, #ws-cam {
     width: 100%;
     height: 100%;
     object-fit: cover;
     opacity: 0.85;
   }
+
+  #ws-cam { display: none; }
 
   .cam-badge {
     position: absolute;
@@ -115,7 +100,6 @@
     gap: 6px;
     font-size: 0.9rem;
     font-weight: bold;
-    color: var(--hud-white);
     text-shadow: 0 0 4px #000;
   }
 
@@ -128,12 +112,8 @@
     animation: blink 1.2s infinite;
   }
 
-  @keyframes blink {
-    0%, 100% { opacity: 1; }
-    50% { opacity: 0.25; }
-  }
+  @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
 
-  /* 中央照準（レティクル） */
   .reticle {
     position: absolute;
     top: 50%;
@@ -144,7 +124,6 @@
     pointer-events: none;
   }
 
-  /* 右上：ターゲット＆LiDAR情報 */
   .panel-right {
     position: absolute;
     top: 40px;
@@ -162,40 +141,19 @@
     padding: 10px 6px;
   }
 
-  .target-label {
-    font-size: 0.9rem;
-    color: var(--hud-cyan);
-    letter-spacing: 2px;
-  }
+  .target-label { font-size: 0.9rem; color: var(--hud-cyan); letter-spacing: 2px; }
 
   .target-name {
     font-size: 1.55rem;
     font-weight: bold;
-    color: var(--hud-white);
     margin: 4px 0;
     text-shadow: 0 0 10px rgba(0, 229, 255, 0.8);
     word-break: break-all;
   }
 
-  .conf-bar-bg {
-    width: 100%;
-    height: 6px;
-    background: #1a1a1a;
-    margin-top: 6px;
-  }
-
-  .conf-bar-fill {
-    width: 0%;
-    height: 100%;
-    background: var(--hud-cyan);
-    transition: width 0.1s linear;
-  }
-
-  .conf-text {
-    font-size: 0.8rem;
-    color: #aaaaaa;
-    margin-top: 3px;
-  }
+  .conf-bar-bg { width: 100%; height: 6px; background: #1a1a1a; margin-top: 6px; }
+  .conf-bar-fill { width: 0%; height: 100%; background: var(--hud-cyan); transition: width 0.1s linear; }
+  .conf-text { font-size: 0.8rem; color: #aaaaaa; margin-top: 3px; }
 
   .telemetry-row {
     display: flex;
@@ -204,27 +162,17 @@
     font-weight: bold;
   }
 
-  .telemetry-row span {
-    display: block;
-    font-size: 0.75rem;
-    color: var(--hud-cyan);
-  }
+  .telemetry-row span { display: block; font-size: 0.75rem; color: var(--hud-cyan); }
 
   .lidar-box {
     border-top: 1px solid rgba(255, 255, 255, 0.35);
     padding-top: 10px;
-    font-size: 1.15rem;
+    font-size: 1.25rem;
     font-weight: bold;
-    color: var(--hud-white);
   }
 
-  .lidar-sub {
-    font-size: 0.8rem;
-    color: var(--hud-warn);
-    margin-top: 2px;
-  }
+  .lidar-sub { font-size: 0.8rem; color: var(--hud-warn); margin-top: 2px; }
 
-  /* 右下の操作ボタン */
   .hud-controls {
     position: absolute;
     bottom: 20px;
@@ -244,18 +192,17 @@
     border-radius: 4px;
   }
 
-  .btn-mini:hover {
-    background: rgba(0, 229, 255, 0.2);
-  }
+  .btn-mini:hover { background: rgba(0, 229, 255, 0.2); }
 
-  /* 設定パネル（AR表示時は閉じる） */
   #settings-panel {
     position: fixed;
     top: 50%;
     left: 50%;
     transform: translate(-50%, -50%);
-    width: 380px;
+    width: 390px;
     max-width: 92vw;
+    max-height: 90vh;
+    overflow-y: auto;
     background: #11161d;
     border: 1px solid var(--hud-cyan);
     border-radius: 8px;
@@ -265,9 +212,7 @@
     display: none;
   }
 
-  #settings-panel.open {
-    display: block;
-  }
+  #settings-panel.open { display: block; }
 
   #settings-panel h3 {
     font-size: 1rem;
@@ -278,16 +223,8 @@
     align-items: center;
   }
 
-  .form-group {
-    margin-bottom: 12px;
-  }
-
-  .form-group label {
-    display: block;
-    font-size: 0.8rem;
-    color: #cccccc;
-    margin-bottom: 4px;
-  }
+  .form-group { margin-bottom: 12px; }
+  .form-group label { display: block; font-size: 0.8rem; color: #cccccc; margin-bottom: 4px; }
 
   .form-group input[type="text"],
   .form-group select {
@@ -300,9 +237,9 @@
     font-size: 0.85rem;
   }
 
-  .form-group input[type="range"] {
-    width: 100%;
-  }
+  .form-group input[type="range"] { width: 100%; }
+
+  .btn-row { display: flex; gap: 8px; margin-top: 6px; }
 
   .btn-primary {
     width: 100%;
@@ -316,43 +253,43 @@
     margin-top: 4px;
   }
 
-  .btn-primary:hover {
-    opacity: 0.85;
+  .btn-danger {
+    width: 100%;
+    padding: 8px;
+    background: var(--hud-red);
+    color: #fff;
+    font-weight: bold;
+    border: none;
+    border-radius: 4px;
+    cursor: pointer;
+    margin-top: 4px;
   }
 
-  .note {
-    font-size: 0.72rem;
-    color: #888;
-    margin-top: 6px;
-    line-height: 1.4;
-  }
+  .note { font-size: 0.72rem; color: #888; margin-top: 6px; line-height: 1.4; }
 </style>
 </head>
 <body>
 
 <div id="hud-layer">
-  <!-- 左上：ステータス -->
   <div class="panel-left">
     <div class="status-title">SYSTEM NORMAL</div>
     <div class="status-grid">
       <div class="ok">CAN OK</div>
       <div class="ok">VESC OK</div>
-      <div class="ok">CAM READY</div>
+      <div id="ws-status" class="warn">LIDAR: OFF</div>
       <div id="ai-status" class="warn">AI: STANDBY</div>
     </div>
   </div>
 
-  <!-- 上中央：タイマー -->
   <div class="panel-top-center" id="timer-display">00:00</div>
 
-  <!-- 中央：カメラ＆照準 -->
   <div class="cam-container" id="cam-box">
     <video id="webcam" autoplay playsinline muted></video>
+    <img id="ws-cam" alt="iPhone Stream">
     <div class="cam-badge">
       <div class="rec-dot"></div>
-      <span>CAM LIVE</span>
+      <span id="cam-badge-text">CAM LIVE</span>
     </div>
-    <!-- SVG 照準 -->
     <svg class="reticle" viewBox="0 0 100 100">
       <line x1="50" y1="10" x2="50" y2="35" stroke="#ffffff" stroke-width="2" />
       <line x1="50" y1="65" x2="50" y2="90" stroke="#ffffff" stroke-width="2" />
@@ -362,24 +299,19 @@
     </svg>
   </div>
 
-  <!-- 右上：認識ターゲット＆LiDAR -->
   <div class="panel-right">
     <div class="target-box">
       <div class="target-label">TARGET</div>
       <div class="target-name" id="target-name">未認識</div>
-      <div class="conf-bar-bg">
-        <div class="conf-bar-fill" id="conf-bar"></div>
-      </div>
+      <div class="conf-bar-bg"><div class="conf-bar-fill" id="conf-bar"></div></div>
       <div class="conf-text" id="conf-text">CONF: --%</div>
     </div>
 
-    <!-- 仮の電流・パラメータ表示 -->
     <div class="telemetry-row">
       <div><span>FLAG</span>9.0A</div>
       <div><span>DESK</span>9.5A</div>
     </div>
 
-    <!-- LiDAR距離表示 -->
     <div class="lidar-box">
       <div id="lidar-val">LIDAR: N/A</div>
       <div class="lidar-sub" id="lidar-sub">NO_DATA</div>
@@ -387,30 +319,36 @@
   </div>
 </div>
 
-<!-- 右下ミニ操作バー -->
 <div class="hud-controls" id="hud-controls">
   <button class="btn-mini" onclick="toggleSettings()">設定 [S]</button>
   <button class="btn-mini" onclick="toggleFullscreen()">全画面 [F]</button>
 </div>
 
-<!-- 設定パネル -->
 <div id="settings-panel">
   <h3>
-    <span>HUD / AI 設定</span>
+    <span>HUD / iMuninn / AI 設定</span>
     <button class="btn-mini" onclick="toggleSettings()">閉じる</button>
   </h3>
 
   <div class="form-group">
-    <label>カメラ選択</label>
+    <label>iMuninn ブリッジ接続 (iPhone映像 + LiDAR)</label>
+    <input type="text" id="ws-url" value="ws://localhost:8765">
+    <div class="btn-row">
+      <button class="btn-primary" onclick="connectWS()">iMuninn接続</button>
+      <button class="btn-danger" onclick="disconnectWS()">切断</button>
+    </div>
+  </div>
+
+  <div class="form-group">
+    <label>ローカルカメラ選択（iMuninn切断時に使用）</label>
     <select id="camera-select"></select>
-    <button class="btn-primary" onclick="startCamera()">カメラ切替 / 起動</button>
+    <button class="btn-primary" onclick="startCamera()">ローカルカメラ起動</button>
   </div>
 
   <div class="form-group">
     <label>Teachable Machine モデルURL</label>
     <input type="text" id="tm-url" placeholder="https://teachablemachine.withgoogle.com/models/XXXXXX/">
     <button class="btn-primary" onclick="loadTMModel()">AIモデルを読み込む</button>
-    <div class="note">※画像モデルをアップロードして発行されるURLを貼り付けてください。</div>
   </div>
 
   <div class="form-group">
@@ -424,25 +362,22 @@
   </div>
 
   <div class="form-group">
-    <label>カメラ不透明度（AR透過調整）: <span id="cam-op-val">85</span>%</label>
+    <label>カメラ不透明度: <span id="cam-op-val">85</span>%</label>
     <input type="range" id="cam-op-slider" min="15" max="100" value="85" oninput="updateDisplaySettings()">
   </div>
 
-  <div class="form-group">
-    <label>仮LiDAR距離テスト: <span id="lidar-sim-val">OFF</span></label>
-    <input type="range" id="lidar-sim-slider" min="0" max="500" value="0" oninput="updateLidarSim()">
-    <div class="note">※0でNO_DATA。将来ここにWebSocketでiPhone LiDARの数値を流し込みます。</div>
-  </div>
-
   <div class="note">
-    ショートカット: [S]設定開閉 / [F]全画面 / [Space]タイマー開始・停止 / [R]タイマーリセット / [H]右下ボタン非表示
+    ショートカット: [S]設定 / [F]全画面 / [Space]タイマー / [R]リセット / [H]ボタン非表示
   </div>
 </div>
 
 <script>
   const video = document.getElementById('webcam');
+  const wsCam = document.getElementById('ws-cam');
+  const camBadgeText = document.getElementById('cam-badge-text');
   const cameraSelect = document.getElementById('camera-select');
   const aiStatus = document.getElementById('ai-status');
+  const wsStatus = document.getElementById('ws-status');
   const targetNameEl = document.getElementById('target-name');
   const confBarEl = document.getElementById('conf-bar');
   const confTextEl = document.getElementById('conf-text');
@@ -451,11 +386,69 @@
   let tmModel = null;
   let isPredicting = false;
   let confidenceThreshold = 0.75;
+  let ws = null;
+  let useWsCamera = false;
 
-  // --- 1. カメラ初期化 ---
+  // --- 1. iMuninn WebSocket 接続 ---
+  function connectWS() {
+    disconnectWS();
+    const url = document.getElementById('ws-url').value.trim();
+    wsStatus.textContent = 'LIDAR: CONNECTING';
+    wsStatus.className = 'warn';
+
+    ws = new WebSocket(url);
+
+    ws.onopen = () => {
+      wsStatus.textContent = 'LIDAR: ONLINE';
+      wsStatus.className = 'ok';
+      toggleSettings(false);
+    };
+
+    ws.onmessage = (event) => {
+      try {
+        const data = JSON.parse(event.data);
+        setLidarDistance(data.distance);
+
+        if (data.frame) {
+          if (!useWsCamera) {
+            useWsCamera = true;
+            video.style.display = 'none';
+            wsCam.style.display = 'block';
+            camBadgeText.textContent = 'iPHONE LIVE';
+          }
+          wsCam.src = 'data:image/jpeg;base64,' + data.frame;
+        }
+      } catch (e) {
+        console.error('WS Parse Error:', e);
+      }
+    };
+
+    ws.onerror = () => {
+      wsStatus.textContent = 'LIDAR: ERROR';
+      wsStatus.className = 'err';
+    };
+
+    ws.onclose = () => {
+      wsStatus.textContent = 'LIDAR: OFF';
+      wsStatus.className = 'warn';
+      useWsCamera = false;
+      wsCam.style.display = 'none';
+      video.style.display = 'block';
+      camBadgeText.textContent = 'CAM LIVE';
+      setLidarDistance(null);
+    };
+  }
+
+  function disconnectWS() {
+    if (ws) {
+      ws.close();
+      ws = null;
+    }
+  }
+
+  // --- 2. ローカルカメラ初期化 ---
   async function getCameras() {
     try {
-      // 権限取得のために一度仮起動
       const tempStream = await navigator.mediaDevices.getUserMedia({ video: true });
       tempStream.getTracks().forEach(t => t.stop());
 
@@ -470,19 +463,15 @@
       });
       await startCamera();
     } catch (err) {
-      alert('カメラの起動に失敗しました。HTTPS環境かlocalhostで開き、カメラ権限を許可してください。\n' + err);
+      console.warn('ローカルカメラなし/拒否:', err);
     }
   }
 
   async function startCamera() {
-    if (currentStream) {
-      currentStream.getTracks().forEach(track => track.stop());
-    }
+    if (currentStream) currentStream.getTracks().forEach(track => track.stop());
     const deviceId = cameraSelect.value;
     const constraints = {
-      video: deviceId
-        ? { deviceId: { exact: deviceId } }
-        : { facingMode: 'environment' },
+      video: deviceId ? { deviceId: { exact: deviceId } } : { facingMode: 'environment' },
       audio: false
     };
     try {
@@ -493,13 +482,10 @@
     }
   }
 
-  // --- 2. Teachable Machine 読み込み＆推論 ---
+  // --- 3. Teachable Machine 読み込み＆推論 ---
   async function loadTMModel() {
     let url = document.getElementById('tm-url').value.trim();
-    if (!url) {
-      alert('Teachable MachineのモデルURLを入力してください。');
-      return;
-    }
+    if (!url) { alert('Teachable MachineのモデルURLを入力してください。'); return; }
     if (!url.endsWith('/')) url += '/';
 
     aiStatus.textContent = 'AI: LOADING...';
@@ -517,53 +503,69 @@
     } catch (err) {
       aiStatus.textContent = 'AI: ERROR';
       aiStatus.className = 'err';
-      alert('モデルの読み込みに失敗しました。URLを確認してください。\n' + err);
+      alert('モデルの読み込みに失敗しました。\n' + err);
     }
   }
 
   async function predictLoop() {
-    if (tmModel && video.readyState === 4) {
-      try {
-        const predictions = await tmModel.predict(video);
-        // 一番確率が高いクラスを取得
-        predictions.sort((a, b) => b.probability - a.probability);
-        const top = predictions[0];
-        const pct = Math.round(top.probability * 100);
+    if (tmModel) {
+      // iMuninn接続中はiPhone映像、未接続時はローカルカメラを推論
+      let sourceEl = null;
+      if (useWsCamera && wsCam.complete && wsCam.naturalWidth > 0) {
+        sourceEl = wsCam;
+      } else if (!useWsCamera && video.readyState === 4) {
+        sourceEl = video;
+      }
 
-        confBarEl.style.width = pct + '%';
-        confTextEl.textContent = `CONF: ${pct}%`;
+      if (sourceEl) {
+        try {
+          const predictions = await tmModel.predict(sourceEl);
+          predictions.sort((a, b) => b.probability - a.probability);
+          const top = predictions[0];
+          const pct = Math.round(top.probability * 100);
 
-        if (top.probability >= confidenceThreshold) {
-          targetNameEl.textContent = top.className;
-          targetNameEl.style.color = '#00ff88';
-        } else {
-          targetNameEl.textContent = '探索中...';
-          targetNameEl.style.color = '#ffffff';
+          confBarEl.style.width = pct + '%';
+          confTextEl.textContent = `CONF: ${pct}%`;
+
+          if (top.probability >= confidenceThreshold) {
+            targetNameEl.textContent = top.className;
+            targetNameEl.style.color = '#00ff88';
+          } else {
+            targetNameEl.textContent = '探索中...';
+            targetNameEl.style.color = '#ffffff';
+          }
+        } catch (e) {
+          console.error(e);
         }
-      } catch (e) {
-        console.error(e);
       }
     }
-    // 負荷を抑えるため約10fps(100ms間隔)で推論
     setTimeout(() => requestAnimationFrame(predictLoop), 100);
   }
 
-  // --- 3. 表示・設定調整 ---
-  function toggleSettings(forceState) {
-    const panel = document.getElementById('settings-panel');
-    if (typeof forceState === 'boolean') {
-      panel.classList.toggle('open', forceState);
+  // --- 4. LiDAR・表示更新 ---
+  function setLidarDistance(meters) {
+    const valEl = document.getElementById('lidar-val');
+    const subEl = document.getElementById('lidar-sub');
+    if (meters === null || meters === undefined || meters <= 0) {
+      valEl.textContent = 'LIDAR: N/A';
+      subEl.textContent = 'NO_DATA';
+      subEl.style.color = '#ffcc00';
     } else {
-      panel.classList.toggle('open');
+      valEl.textContent = `LIDAR: ${meters.toFixed(2)} m`;
+      subEl.textContent = meters <= 5.0 ? 'IN RANGE' : 'OUT OF RANGE';
+      subEl.style.color = meters <= 5.0 ? '#00ff88' : '#ff3b30';
     }
   }
 
+  function toggleSettings(forceState) {
+    const panel = document.getElementById('settings-panel');
+    if (typeof forceState === 'boolean') panel.classList.toggle('open', forceState);
+    else panel.classList.toggle('open');
+  }
+
   function toggleFullscreen() {
-    if (!document.fullscreenElement) {
-      document.documentElement.requestFullscreen().catch(() => {});
-    } else {
-      document.exitFullscreen().catch(() => {});
-    }
+    if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
+    else document.exitFullscreen().catch(() => {});
   }
 
   function updateDisplaySettings() {
@@ -580,36 +582,9 @@
     const camOp = document.getElementById('cam-op-slider').value;
     document.getElementById('cam-op-val').textContent = camOp;
     video.style.opacity = camOp / 100;
+    wsCam.style.opacity = camOp / 100;
   }
 
-  // 仮のLiDAR表示テスト（将来WebSocketからこの関数を呼べばそのまま動く）
-  function setLidarDistance(meters) {
-    const valEl = document.getElementById('lidar-val');
-    const subEl = document.getElementById('lidar-sub');
-    if (meters === null || meters <= 0) {
-      valEl.textContent = 'LIDAR: N/A';
-      subEl.textContent = 'NO_DATA';
-      subEl.style.color = '#ffcc00';
-    } else {
-      valEl.textContent = `LIDAR: ${meters.toFixed(2)} m`;
-      subEl.textContent = meters <= 5.0 ? 'IN RANGE' : 'OUT OF RANGE';
-      subEl.style.color = meters <= 5.0 ? '#00ff88' : '#ff3b30';
-    }
-  }
-
-  function updateLidarSim() {
-    const cm = parseInt(document.getElementById('lidar-sim-slider').value, 10);
-    if (cm === 0) {
-      document.getElementById('lidar-sim-val').textContent = 'OFF';
-      setLidarDistance(null);
-    } else {
-      const m = cm / 100;
-      document.getElementById('lidar-sim-val').textContent = m.toFixed(2) + 'm';
-      setLidarDistance(m);
-    }
-  }
-
-  // --- 4. タイマー＆キーボードショートカット ---
   let timerSeconds = 0;
   let timerInterval = null;
   const timerDisplay = document.getElementById('timer-display');
@@ -630,25 +605,14 @@
     }
     if (e.code === 'Space') {
       e.preventDefault();
-      if (timerInterval) {
-        clearInterval(timerInterval);
-        timerInterval = null;
-      } else {
-        timerInterval = setInterval(() => {
-          timerSeconds++;
-          updateTimerText();
-        }, 1000);
-      }
+      if (timerInterval) { clearInterval(timerInterval); timerInterval = null; }
+      else { timerInterval = setInterval(() => { timerSeconds++; updateTimerText(); }, 1000); }
     }
     if (e.key.toLowerCase() === 'r') {
-      clearInterval(timerInterval);
-      timerInterval = null;
-      timerSeconds = 0;
-      updateTimerText();
+      clearInterval(timerInterval); timerInterval = null; timerSeconds = 0; updateTimerText();
     }
   });
 
-  // 起動時にカメラ一覧を取得
   window.addEventListener('load', getCameras);
 </script>
 </body>
