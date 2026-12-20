@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>ROBOCON AR HUD (iMuninn LiDAR)</title>
+<title>ROBOCON AR HUD (iMuninn LiDAR + Custom Target)</title>
 <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest/dist/tf.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@latest/dist/teachablemachine-image.min.js"></script>
 <style>
@@ -13,6 +13,8 @@
     --hud-warn: #ffcc00;
     --hud-red: #ff3b30;
     --hud-white: #ffffff;
+    /* 右上パネルの動的テーマ色 */
+    --target-color: #00e5ff;
   }
 
   * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
@@ -28,6 +30,7 @@
 
   #hud-layer { position: relative; width: 100%; height: 100%; }
 
+  /* 左上：ステータス */
   .panel-left {
     position: absolute;
     top: 40px;
@@ -59,6 +62,7 @@
   .warn { color: var(--hud-warn); }
   .err { color: var(--hud-red); }
 
+  /* 上中央：タイマー */
   .panel-top-center {
     position: absolute;
     top: 32px;
@@ -70,6 +74,7 @@
     text-shadow: 0 0 10px rgba(255, 255, 255, 0.5);
   }
 
+  /* 中央：カメラ＆照準 */
   .cam-container {
     position: absolute;
     top: 52%;
@@ -124,11 +129,12 @@
     pointer-events: none;
   }
 
+  /* 右上：ターゲット＆電流値＆LiDAR */
   .panel-right {
     position: absolute;
     top: 40px;
     right: 48px;
-    width: 260px;
+    width: 270px;
     text-align: center;
     display: flex;
     flex-direction: column;
@@ -136,33 +142,51 @@
   }
 
   .target-box {
-    border-top: 2px solid var(--hud-cyan);
-    border-bottom: 2px solid var(--hud-cyan);
+    border-top: 2px solid var(--target-color);
+    border-bottom: 2px solid var(--target-color);
     padding: 10px 6px;
+    transition: border-color 0.15s ease;
   }
 
-  .target-label { font-size: 0.9rem; color: var(--hud-cyan); letter-spacing: 2px; }
+  .target-label {
+    font-size: 0.9rem;
+    color: var(--target-color);
+    letter-spacing: 2px;
+    transition: color 0.15s ease;
+  }
 
   .target-name {
     font-size: 1.55rem;
     font-weight: bold;
+    color: var(--target-color);
     margin: 4px 0;
-    text-shadow: 0 0 10px rgba(0, 229, 255, 0.8);
+    text-shadow: 0 0 10px var(--target-color);
     word-break: break-all;
+    transition: color 0.15s ease, text-shadow 0.15s ease;
   }
 
   .conf-bar-bg { width: 100%; height: 6px; background: #1a1a1a; margin-top: 6px; }
-  .conf-bar-fill { width: 0%; height: 100%; background: var(--hud-cyan); transition: width 0.1s linear; }
+  .conf-bar-fill {
+    width: 0%;
+    height: 100%;
+    background: var(--target-color);
+    transition: width 0.1s linear, background-color 0.15s ease;
+  }
   .conf-text { font-size: 0.8rem; color: #aaaaaa; margin-top: 3px; }
 
   .telemetry-row {
     display: flex;
     justify-content: space-around;
-    font-size: 0.95rem;
+    font-size: 1.05rem;
     font-weight: bold;
   }
 
-  .telemetry-row span { display: block; font-size: 0.75rem; color: var(--hud-cyan); }
+  .telemetry-row span {
+    display: block;
+    font-size: 0.78rem;
+    color: var(--target-color);
+    transition: color 0.15s ease;
+  }
 
   .lidar-box {
     border-top: 1px solid rgba(255, 255, 255, 0.35);
@@ -173,6 +197,7 @@
 
   .lidar-sub { font-size: 0.8rem; color: var(--hud-warn); margin-top: 2px; }
 
+  /* 右下操作バー */
   .hud-controls {
     position: absolute;
     bottom: 20px;
@@ -194,13 +219,14 @@
 
   .btn-mini:hover { background: rgba(0, 229, 255, 0.2); }
 
+  /* 設定パネル */
   #settings-panel {
     position: fixed;
     top: 50%;
     left: 50%;
     transform: translate(-50%, -50%);
-    width: 390px;
-    max-width: 92vw;
+    width: 450px;
+    max-width: 94vw;
     max-height: 90vh;
     overflow-y: auto;
     background: #11161d;
@@ -223,13 +249,22 @@
     align-items: center;
   }
 
-  .form-group { margin-bottom: 12px; }
-  .form-group label { display: block; font-size: 0.8rem; color: #cccccc; margin-bottom: 4px; }
+  .section-title {
+    font-size: 0.85rem;
+    font-weight: bold;
+    color: var(--hud-cyan);
+    border-bottom: 1px solid #2b3a4a;
+    padding-bottom: 4px;
+    margin: 14px 0 8px 0;
+  }
+
+  .form-group { margin-bottom: 10px; }
+  .form-group label { display: block; font-size: 0.78rem; color: #cccccc; margin-bottom: 4px; }
 
   .form-group input[type="text"],
   .form-group select {
     width: 100%;
-    padding: 7px;
+    padding: 6px 8px;
     background: #000;
     color: #fff;
     border: 1px solid #444;
@@ -239,11 +274,51 @@
 
   .form-group input[type="range"] { width: 100%; }
 
+  .inline-grid {
+    display: grid;
+    grid-template-columns: 52px 1fr 1fr;
+    gap: 8px;
+    align-items: end;
+  }
+
+  input[type="color"] {
+    width: 100%;
+    height: 32px;
+    border: 1px solid #444;
+    background: #000;
+    border-radius: 4px;
+    cursor: pointer;
+    padding: 2px;
+  }
+
+  /* ターゲット別設定リスト */
+  .profile-row {
+    display: grid;
+    grid-template-columns: 1.4fr 42px 0.9fr 0.9fr 28px;
+    gap: 5px;
+    align-items: center;
+    margin-bottom: 6px;
+  }
+
+  .profile-row input[type="text"] {
+    padding: 5px;
+    font-size: 0.8rem;
+  }
+
+  .profile-header {
+    display: grid;
+    grid-template-columns: 1.4fr 42px 0.9fr 0.9fr 28px;
+    gap: 5px;
+    font-size: 0.7rem;
+    color: #999;
+    margin-bottom: 4px;
+  }
+
   .btn-row { display: flex; gap: 8px; margin-top: 6px; }
 
   .btn-primary {
     width: 100%;
-    padding: 8px;
+    padding: 7px;
     background: var(--hud-cyan);
     color: #000;
     font-weight: bold;
@@ -251,11 +326,23 @@
     border-radius: 4px;
     cursor: pointer;
     margin-top: 4px;
+    font-size: 0.85rem;
+  }
+
+  .btn-secondary {
+    width: 100%;
+    padding: 6px;
+    background: #1f2b38;
+    color: var(--hud-cyan);
+    border: 1px solid var(--hud-cyan);
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 0.8rem;
   }
 
   .btn-danger {
     width: 100%;
-    padding: 8px;
+    padding: 7px;
     background: var(--hud-red);
     color: #fff;
     font-weight: bold;
@@ -263,14 +350,27 @@
     border-radius: 4px;
     cursor: pointer;
     margin-top: 4px;
+    font-size: 0.85rem;
   }
 
-  .note { font-size: 0.72rem; color: #888; margin-top: 6px; line-height: 1.4; }
+  .btn-del {
+    height: 28px;
+    background: #3a1515;
+    color: #ff6b6b;
+    border: 1px solid #ff3b30;
+    border-radius: 4px;
+    cursor: pointer;
+    font-weight: bold;
+  }
+
+  .note { font-size: 0.72rem; color: #888; margin-top: 5px; line-height: 1.4; }
+  .loaded-classes { font-size: 0.75rem; color: var(--hud-green); margin-top: 5px; }
 </style>
 </head>
 <body>
 
 <div id="hud-layer">
+  <!-- 左上：ステータス -->
   <div class="panel-left">
     <div class="status-title">SYSTEM NORMAL</div>
     <div class="status-grid">
@@ -281,8 +381,10 @@
     </div>
   </div>
 
+  <!-- 上中央：タイマー -->
   <div class="panel-top-center" id="timer-display">00:00</div>
 
+  <!-- 中央：カメラ＆照準 -->
   <div class="cam-container" id="cam-box">
     <video id="webcam" autoplay playsinline muted></video>
     <img id="ws-cam" alt="iPhone Stream">
@@ -295,10 +397,11 @@
       <line x1="50" y1="65" x2="50" y2="90" stroke="#ffffff" stroke-width="2" />
       <line x1="10" y1="50" x2="35" y2="50" stroke="#ffffff" stroke-width="2" />
       <line x1="65" y1="50" x2="90" y2="50" stroke="#ffffff" stroke-width="2" />
-      <circle cx="50" cy="50" r="3" fill="#00e5ff" />
+      <circle cx="50" cy="50" r="3" id="reticle-dot" fill="#00e5ff" />
     </svg>
   </div>
 
+  <!-- 右上：ターゲット＆電流値＆LiDAR -->
   <div class="panel-right">
     <div class="target-box">
       <div class="target-label">TARGET</div>
@@ -308,8 +411,8 @@
     </div>
 
     <div class="telemetry-row">
-      <div><span>FLAG</span>9.0A</div>
-      <div><span>DESK</span>9.5A</div>
+      <div><span>FLAG</span><div id="flag-val">9.0A</div></div>
+      <div><span>DESK</span><div id="desk-val">9.5A</div></div>
     </div>
 
     <div class="lidar-box">
@@ -319,19 +422,21 @@
   </div>
 </div>
 
+<!-- 右下操作バー -->
 <div class="hud-controls" id="hud-controls">
   <button class="btn-mini" onclick="toggleSettings()">設定 [S]</button>
   <button class="btn-mini" onclick="toggleFullscreen()">全画面 [F]</button>
 </div>
 
+<!-- 設定パネル -->
 <div id="settings-panel">
   <h3>
     <span>HUD / iMuninn / AI 設定</span>
     <button class="btn-mini" onclick="toggleSettings()">閉じる</button>
   </h3>
 
+  <div class="section-title">1. iMuninn 接続（iPhone映像 + LiDAR）</div>
   <div class="form-group">
-    <label>iMuninn ブリッジ接続 (iPhone映像 + LiDAR)</label>
     <input type="text" id="ws-url" value="ws://localhost:8765">
     <div class="btn-row">
       <button class="btn-primary" onclick="connectWS()">iMuninn接続</button>
@@ -339,16 +444,47 @@
     </div>
   </div>
 
+  <div class="section-title">2. Teachable Machine（キャッシュ回避対応）</div>
+  <div class="form-group">
+    <label>モデルURL</label>
+    <input type="text" id="tm-url" placeholder="https://teachablemachine.withgoogle.com/models/XXXXXX/">
+    <button class="btn-primary" onclick="loadTMModel()">最新モデルを読み込む</button>
+    <div class="loaded-classes" id="loaded-classes"></div>
+  </div>
+
+  <div class="section-title">3. 右上の色・電流値（未認識時のデフォルト）</div>
+  <div class="form-group inline-grid">
+    <div>
+      <label>色</label>
+      <input type="color" id="default-color" value="#00e5ff" oninput="saveAndApplyDefaultStyle()">
+    </div>
+    <div>
+      <label>FLAG電流</label>
+      <input type="text" id="default-flag" value="9.0A" oninput="saveAndApplyDefaultStyle()">
+    </div>
+    <div>
+      <label>DESK電流</label>
+      <input type="text" id="default-desk" value="9.5A" oninput="saveAndApplyDefaultStyle()">
+    </div>
+  </div>
+
+  <div class="section-title">4. 認識クラス別の自動切替設定（色・電流値）</div>
+  <div class="profile-header">
+    <div>クラス名</div>
+    <div>色</div>
+    <div>FLAG</div>
+    <div>DESK</div>
+    <div></div>
+  </div>
+  <div id="profile-list"></div>
+  <button class="btn-secondary" onclick="addProfileRow('', '#00ff88', '10.0A', '10.0A')">＋ クラス設定を追加</button>
+  <div class="note">※Teachable Machineのクラス名と一致すると、右上の色とFLAG/DESK電流が自動で切り替わります（設定は自動保存されます）。</div>
+
+  <div class="section-title">5. カメラ・表示調整</div>
   <div class="form-group">
     <label>ローカルカメラ選択（iMuninn切断時に使用）</label>
     <select id="camera-select"></select>
-    <button class="btn-primary" onclick="startCamera()">ローカルカメラ起動</button>
-  </div>
-
-  <div class="form-group">
-    <label>Teachable Machine モデルURL</label>
-    <input type="text" id="tm-url" placeholder="https://teachablemachine.withgoogle.com/models/XXXXXX/">
-    <button class="btn-primary" onclick="loadTMModel()">AIモデルを読み込む</button>
+    <button class="btn-secondary" style="margin-top:5px;" onclick="startCamera()">ローカルカメラ起動</button>
   </div>
 
   <div class="form-group">
@@ -381,6 +517,10 @@
   const targetNameEl = document.getElementById('target-name');
   const confBarEl = document.getElementById('conf-bar');
   const confTextEl = document.getElementById('conf-text');
+  const flagValEl = document.getElementById('flag-val');
+  const deskValEl = document.getElementById('desk-val');
+  const reticleDotEl = document.getElementById('reticle-dot');
+  const loadedClassesEl = document.getElementById('loaded-classes');
 
   let currentStream = null;
   let tmModel = null;
@@ -388,6 +528,96 @@
   let confidenceThreshold = 0.75;
   let ws = null;
   let useWsCamera = false;
+
+  // 初期サンプルのクラス別設定（設定画面から自由に変更可能）
+  const INITIAL_PROFILES = [
+    { name: 'ティッシュ', color: '#00ff88', flag: '8.5A', desk: '9.0A' },
+    { name: 'ザウルス', color: '#ff3b30', flag: '11.5A', desk: '12.0A' }
+  ];
+
+  let targetProfiles = [];
+  let defaultConfig = { color: '#00e5ff', flag: '9.0A', desk: '9.5A' };
+
+  // --- 設定の保存・読み込み ---
+  function loadSavedSettings() {
+    try {
+      const savedUrl = localStorage.getItem('arhud_tm_url');
+      if (savedUrl) document.getElementById('tm-url').value = savedUrl;
+
+      const savedDef = localStorage.getItem('arhud_default_cfg');
+      if (savedDef) defaultConfig = JSON.parse(savedDef);
+
+      const savedProfiles = localStorage.getItem('arhud_profiles');
+      targetProfiles = savedProfiles ? JSON.parse(savedProfiles) : INITIAL_PROFILES;
+    } catch (e) {
+      targetProfiles = INITIAL_PROFILES;
+    }
+
+    document.getElementById('default-color').value = defaultConfig.color;
+    document.getElementById('default-flag').value = defaultConfig.flag;
+    document.getElementById('default-desk').value = defaultConfig.desk;
+
+    renderProfileList();
+    applyRightPanelStyle(defaultConfig.color, defaultConfig.flag, defaultConfig.desk);
+  }
+
+  function saveAndApplyDefaultStyle() {
+    defaultConfig = {
+      color: document.getElementById('default-color').value,
+      flag: document.getElementById('default-flag').value || '--',
+      desk: document.getElementById('default-desk').value || '--'
+    };
+    localStorage.setItem('arhud_default_cfg', JSON.stringify(defaultConfig));
+    if (!isPredicting) {
+      applyRightPanelStyle(defaultConfig.color, defaultConfig.flag, defaultConfig.desk);
+    }
+  }
+
+  function renderProfileList() {
+    const list = document.getElementById('profile-list');
+    list.innerHTML = '';
+    targetProfiles.forEach((p) => {
+      addProfileRow(p.name, p.color, p.flag, p.desk, false);
+    });
+  }
+
+  function addProfileRow(name, color, flag, desk, doSave = true) {
+    const list = document.getElementById('profile-list');
+    const row = document.createElement('div');
+    row.className = 'profile-row';
+    row.innerHTML = `
+      <input type="text" class="p-name" value="${escapeHtml(name)}" placeholder="クラス名" oninput="syncProfilesFromUI()">
+      <input type="color" class="p-color" value="${color}" oninput="syncProfilesFromUI()">
+      <input type="text" class="p-flag" value="${escapeHtml(flag)}" placeholder="9.0A" oninput="syncProfilesFromUI()">
+      <input type="text" class="p-desk" value="${escapeHtml(desk)}" placeholder="9.5A" oninput="syncProfilesFromUI()">
+      <button class="btn-del" onclick="this.parentElement.remove(); syncProfilesFromUI();">×</button>
+    `;
+    list.appendChild(row);
+    if (doSave) syncProfilesFromUI();
+  }
+
+  function syncProfilesFromUI() {
+    const rows = document.querySelectorAll('#profile-list .profile-row');
+    targetProfiles = Array.from(rows).map(row => ({
+      name: row.querySelector('.p-name').value.trim(),
+      color: row.querySelector('.p-color').value,
+      flag: row.querySelector('.p-flag').value.trim() || '--',
+      desk: row.querySelector('.p-desk').value.trim() || '--'
+    }));
+    localStorage.setItem('arhud_profiles', JSON.stringify(targetProfiles));
+  }
+
+  function escapeHtml(str) {
+    return String(str).replace(/&/g, '&').replace(/"/g, '"').replace(/</g, '<').replace(/>/g, '>');
+  }
+
+  // 右上パネルの色と電流値を反映
+  function applyRightPanelStyle(color, flag, desk) {
+    document.documentElement.style.setProperty('--target-color', color);
+    reticleDotEl.setAttribute('fill', color);
+    flagValEl.textContent = flag;
+    deskValEl.textContent = desk;
+  }
 
   // --- 1. iMuninn WebSocket 接続 ---
   function connectWS() {
@@ -440,10 +670,7 @@
   }
 
   function disconnectWS() {
-    if (ws) {
-      ws.close();
-      ws = null;
-    }
+    if (ws) { ws.close(); ws = null; }
   }
 
   // --- 2. ローカルカメラ初期化 ---
@@ -482,24 +709,37 @@
     }
   }
 
-  // --- 3. Teachable Machine 読み込み＆推論 ---
+  // --- 3. Teachable Machine 読み込み（キャッシュ回避付き）＆推論 ---
   async function loadTMModel() {
     let url = document.getElementById('tm-url').value.trim();
     if (!url) { alert('Teachable MachineのモデルURLを入力してください。'); return; }
     if (!url.endsWith('/')) url += '/';
 
+    localStorage.setItem('arhud_tm_url', url);
     aiStatus.textContent = 'AI: LOADING...';
     aiStatus.className = 'warn';
+    loadedClassesEl.textContent = '';
 
     try {
-      tmModel = await tmImage.load(url + 'model.json', url + 'metadata.json');
+      // キャッシュ回避用のタイムスタンプを付与
+      const v = Date.now();
+      tmModel = await tmImage.load(
+        url + 'model.json?v=' + v,
+        url + 'metadata.json?v=' + v
+      );
+
+      // 読み込んだクラス一覧を設定画面に表示
+      const labels = tmModel.getClassLabels ? tmModel.getClassLabels() : [];
+      if (labels.length > 0) {
+        loadedClassesEl.textContent = '読込済クラス: ' + labels.join(' / ');
+      }
+
       aiStatus.textContent = 'AI: ACTIVE';
       aiStatus.className = 'ok';
       if (!isPredicting) {
         isPredicting = true;
         predictLoop();
       }
-      toggleSettings(false);
     } catch (err) {
       aiStatus.textContent = 'AI: ERROR';
       aiStatus.className = 'err';
@@ -509,7 +749,6 @@
 
   async function predictLoop() {
     if (tmModel) {
-      // iMuninn接続中はiPhone映像、未接続時はローカルカメラを推論
       let sourceEl = null;
       if (useWsCamera && wsCam.complete && wsCam.naturalWidth > 0) {
         sourceEl = wsCam;
@@ -528,11 +767,19 @@
           confTextEl.textContent = `CONF: ${pct}%`;
 
           if (top.probability >= confidenceThreshold) {
-            targetNameEl.textContent = top.className;
-            targetNameEl.style.color = '#00ff88';
+            const detectedName = top.className.trim();
+            targetNameEl.textContent = detectedName;
+
+            // 登録済みクラス設定に一致すれば色と電流値を自動切替
+            const matched = targetProfiles.find(p => p.name === detectedName);
+            if (matched) {
+              applyRightPanelStyle(matched.color, matched.flag, matched.desk);
+            } else {
+              applyRightPanelStyle(defaultConfig.color, defaultConfig.flag, defaultConfig.desk);
+            }
           } else {
             targetNameEl.textContent = '探索中...';
-            targetNameEl.style.color = '#ffffff';
+            applyRightPanelStyle(defaultConfig.color, defaultConfig.flag, defaultConfig.desk);
           }
         } catch (e) {
           console.error(e);
@@ -585,6 +832,7 @@
     wsCam.style.opacity = camOp / 100;
   }
 
+  // --- 5. タイマー＆ショートカット ---
   let timerSeconds = 0;
   let timerInterval = null;
   const timerDisplay = document.getElementById('timer-display');
@@ -613,7 +861,10 @@
     }
   });
 
-  window.addEventListener('load', getCameras);
+  window.addEventListener('load', () => {
+    loadSavedSettings();
+    getCameras();
+  });
 </script>
 </body>
 </html>
